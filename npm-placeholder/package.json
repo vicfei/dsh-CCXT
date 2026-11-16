@@ -1,0 +1,10 @@
+{
+  "name": "dsh-ccxt",
+  "version": "0.0.1",
+  "description": "100+ crypto exchanges as DeepSeek Harness tools, fail-closed by design — a curated read catalog for market data, and orders guarded behind triple-arming + notional caps + a symbol whitelist enforced in bridge code the LLM cannot bypass. Built on ccxt (MIT). Name reserved; first release in development.",
+  "keywords": ["deepseek-harness", "dsh", "dsh-plugin", "ccxt", "crypto", "cryptocurrency-exchanges", "trading-guards", "fail-closed", "market-data"],
+  "repository": {"type": "git", "url": "git+https://github.com/vicfei/dsh-CCXT.git"},
+  "homepage": "https://github.com/vicfei/dsh-CCXT#readme",
+  "license": "MIT",
+  "author": "vicfei"
+}
