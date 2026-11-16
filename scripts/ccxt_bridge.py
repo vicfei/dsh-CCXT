@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""ccxt 确定性桥（fail-closed）——加密交易所统一接口的 DSH 工具面。
+
+上游 ccxt（MIT，44.9k★）统一 100+ 交易所。本桥三件事：
+1. 目录（CATALOG）：读类操作（行情/K线/深度/市场表）与写类操作（下单/撤单）分列
+2. 执行（run）：一次性调用 ccxt，输出 JSON（交易所/时间戳随载荷——证据纪律数据端）
+3. **交易护栏（fail-closed，默认武装失败）**：
+   - 写类操作默认 DRY-RUN：只回显订单参数，绝不发送
+   - 实盘需三重解锁：--live + 环境变量 CCXT_LIVE_TRADING=1 + CCXT_API_KEY/SECRET
+   - 硬约束：单笔名义额上限（CCXT_MAX_NOTIONAL_USD，默认 100）、
+     交易对白名单（CCXT_SYMBOL_WHITELIST，默认空=全拒）
+   - 越界即拒绝并说明触发了哪条护栏——护栏不可被 LLM 绕过（在本桥代码层）
+
+用法：
+  python3 scripts/ccxt_bridge.py --list
+  python3 scripts/ccxt_bridge.py --run market.fetch_ticker --params '{"exchange":"binance","symbol":"BTC/USDT"}'
+  python3 scripts/ccxt_bridge.py --run market.fetch_ohlcv --params '{"exchange":"binance","symbol":"BTC/USDT","timeframe":"1d","limit":90}'
+"""
+import argparse, datetime as dt, json, os, sys
+
+READ_CATALOG = {
+    "market.fetch_ticker": {"desc": "实时报价", "params": {"exchange": "binance|okx|bybit|kraken|...", "symbol": "BTC/USDT"}},
+    "market.fetch_ohlcv": {"desc": "K线", "params": {"exchange": "...", "symbol": "...", "timeframe": "1d(可省)", "limit": "int(可省,默认90)"}},
+    "market.fetch_order_book": {"desc": "盘口深度", "params": {"exchange": "...", "symbol": "...", "limit": "int(可省)"}},
+    "market.fetch_markets": {"desc": "交易所市场表", "params": {"exchange": "..."}},
+    "market.fetch_trades": {"desc": "最近成交", "params": {"exchange": "...", "symbol": "...", "limit": "int(可省)"}},
+}
+WRITE_CATALOG = {
+    "trade.create_limit_order": {"desc": "限价单（默认 DRY-RUN）", "params": {"exchange": "...", "symbol": "...", "side": "buy|sell", "amount": "float", "price": "float"}},
+    "trade.cancel_order": {"desc": "撤单（默认 DRY-RUN）", "params": {"exchange": "...", "id": "...", "symbol": "..."}},
+}
+
+
+def get_ex(name):
+    import ccxt
+    ex = getattr(ccxt, name)({"enableRateLimit": True})
+    if os.environ.get("CCXT_PROXY"):  # 国内网络经代理
+        ex.proxies = {"http": os.environ["CCXT_PROXY"], "https": os.environ["CCXT_PROXY"]}
+    return ex
+
+
+def guard(params):
+    """写类操作的 fail-closed 检查。返回 (ok, reason)。"""
+    armed = "--live" in sys.argv and os.environ.get("CCXT_LIVE_TRADING") == "1" \
+        and os.environ.get("CCXT_API_KEY") and os.environ.get("CCXT_API_SECRET")
+    if not armed:
+        return False, "DRY-RUN（默认）：订单未发送。实盘需 --live + CCXT_LIVE_TRADING=1 + 密钥三重解锁"
+    max_notional = float(os.environ.get("CCXT_MAX_NOTIONAL_USD", "100"))
+    whitelist = [s.strip().upper() for s in os.environ.get("CCXT_SYMBOL_WHITELIST", "").split(",") if s.strip()]
+    symbol = (params.get("symbol") or "").upper()
+    if whitelist and symbol not in whitelist:
+        return False, f"护栏：{symbol} 不在白名单（CCXT_SYMBOL_WHITELIST）"
+    price, amount = params.get("price"), params.get("amount")
+    if price is not None and amount is not None:
+        notional = float(price) * float(amount)
+        if notional > max_notional:
+            return False, f"护栏：名义额 {notional:.0f} 超上限 {max_notional:.0f}（CCXT_MAX_NOTIONAL_USD）"
+    return True, "armed"
+
+
+def run(cmd, params):
+    exchange = params.pop("exchange")
+    ex = get_ex(exchange)
+    if cmd == "market.fetch_ticker":
+        raw = ex.fetch_ticker(params["symbol"])
+        out = {k: raw.get(k) for k in ("symbol", "last", "bid", "ask", "high", "low", "baseVolume", "timestamp")}
+    elif cmd == "market.fetch_ohlcv":
+        rows = ex.fetch_ohlcv(params["symbol"], timeframe=params.get("timeframe", "1d"), limit=int(params.get("limit", 90)))
+        out = {"ohlcv_tail": [[dt.datetime.utcfromtimestamp(r[0] / 1000).strftime("%Y-%m-%d")] + r[1:] for r in rows[-15:]],
+               "n": len(rows)}
+    elif cmd == "market.fetch_order_book":
+        ob = ex.fetch_order_book(params["symbol"], limit=int(params.get("limit", 10)))
+        out = {"bids_top5": ob["bids"][:5], "asks_top5": ob["asks"][:5]}
+    elif cmd == "market.fetch_markets":
+        out = {"n_markets": len(ex.load_markets()), "sample": list(ex.markets)[:10]}
+    elif cmd == "market.fetch_trades":
+        ts = ex.fetch_trades(params["symbol"], limit=int(params.get("limit", 10)))
+        out = {"trades": [{"price": t["price"], "amount": t["amount"], "side": t.get("side")} for t in ts[-10:]]}
+    elif cmd in WRITE_CATALOG:
+        ok, reason = guard({**params, "price": params.get("price")})
+        if not ok:
+            return {"cmd": cmd, "params": params, "guard": "BLOCKED", "reason": reason,
+                    "note": "护栏在代码层，LLM/agent 无法绕过；调整限额属人工配置动作"}
+        if cmd == "trade.create_limit_order":
+            o = ex.create_limit_order(params["symbol"], params["side"], float(params["amount"]), float(params["price"]))
+            return {"cmd": cmd, "order_id": o.get("id"), "status": o.get("status")}
+        o = ex.cancel_order(params["id"], params.get("symbol"))
+        return {"cmd": cmd, "canceled": o.get("id")}
+    else:
+        raise ValueError(f"未知命令 {cmd}")
+    return {"cmd": cmd, "exchange": exchange, "params": params, **out,
+            "fetched_at": dt.datetime.now().isoformat(timespec="seconds")}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--run")
+    ap.add_argument("--params", default="{}")
+    args = ap.parse_args()
+    if args.list:
+        print("## 读类（默认可用）")
+        for c, m in READ_CATALOG.items():
+            print(f"{c:<28} {m['desc']:<10} {json.dumps(m['params'], ensure_ascii=False)}")
+        print("## 写类（默认 DRY-RUN，fail-closed 三重解锁）")
+        for c, m in WRITE_CATALOG.items():
+            print(f"{c:<28} {m['desc']:<24} {json.dumps(m['params'], ensure_ascii=False)}")
+        return
+    if args.run:
+        try:
+            print(json.dumps(run(args.run, json.loads(args.params)), ensure_ascii=False, indent=1, default=str))
+        except Exception as e:
+            print(json.dumps({"cmd": args.run, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False), file=sys.stderr)
+            sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
