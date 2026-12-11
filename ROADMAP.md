@@ -12,19 +12,26 @@
 BTC 15 根可见片段 -16.2% 放量下行；引擎自曝载荷范围不足（"90 日判断不成立，
 仅为片段结论"）——诚实纪律抓到桥的设计缺口本身。
 
-### M0.5 · 发布包
-- [ ] 护栏拦截 GIF + 研究判决截图首屏 + npm 0.0.1 占位（owner 手动）
-- [ ] 公开仓 topics + 五仓互链 + marketplace + 渠道（家族同日）
+### M0.5 ✅（2026-12-11，PR #4）
+- [x] 护栏四重拦截实拍 + 真实溯源行情进 README 首屏（GIF 的等效替代：真实终端捕获）
+- [x] npm 0.0.1 占位（owner 手动，11 月）；topics 已上；--live 接线 bug 顺带修复
 
-### M1 · 深度与安全（第 2-3 周）
-- [ ] 全区间摘要统计（M0 冒烟暴露的缺口：n=90 但载荷只有尾部——补 head/tail/统计）
-- [ ] 跨所价差/资金费率/持仓量面板；纸面交易模拟器（paper trading，无需解锁）
-- [ ] 护栏测试集（攻防用例：越限/白名单外/参数注入/LLM 诱导解锁——全部必须拒）
+### M1 ✅（2026-12-11，PR #5）
+- [x] 全区间摘要统计（days= 分页模式：coverage/head-tail/分位数/首尾收益，实测 30/30 coverage=1.0）
+- [x] 跨所价差面板（ccxt_research 合成：5 所 tickers+spread bps+funding 如实缺省）
+- [x] 护栏攻防测试集 19 例全绿（解锁门/硬约束/数值旁路 NaN-负数-inf-缺价/提示注入字段）
+- [x] 硬化：空白名单=全拒（修 docstring-代码矛盾）、负/NaN/inf/缺 price 全拒
+- [ ] 纸面交易模拟器 → 移 M3
 
-### M2 · 纯 TS 插件（第 4-6 周）
-- [ ] ccxt 本就是 JS-first——本仓是家族 TS 化最自然的一块：
-      cordis 插件 typed tools（ccxt_market/ccxt_research/ccxt_trade_guarded）
-- [ ] npm 依赖 ccxt 原生包（无 sidecar、无 python）
+### M2 ✅（2026-12-11，PR #6）
+- [x] cordis 插件 typed tools 三件套（ccxt_market/ccxt_research/ccxt_trade_guarded）
+- [x] 原生 ccxt 进程内（插件无 python sidecar；python 桥保留为独立 CLI）
+- [x] trade 工具 when() 门控：CCXT_ENABLE_TRADE_TOOL=1 之前对模型不可见（最外层门）
+- [x] TS 版攻防集 6 例全绿 + CI node 20/22 + node-smoke（kucoin）
+- [x] npm 0.1.0（发布 owner 手动）
+
+### M2.5 · MCP 面（wrenai 配方复用）
+- [ ] 单容器 MCP server，工具=同一护栏三件套——向 DSH 之外的 MCP 客户端开门
 
 ### M3 · 生态（第 2 月起）
 - [ ] 多所聚合行情卡（DSH Web canvas）；与家族互通（加密数据卡送议院开庭）

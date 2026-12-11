@@ -28,10 +28,22 @@ Existing DSH entries wire ccxt K-lines into *their own* invest apps. This is the
 
 ## Quick start
 
+**As a DSH plugin (v0.1.0)** — native ccxt in-process, three typed tools:
+
+```bash
+npm install dsh-ccxt        # then add to your profile (cordis.patch.yml ships inside)
+# tools: ccxt_market · ccxt_research · ccxt_trade_guarded
+# the trade tool stays INVISIBLE until a human exports CCXT_ENABLE_TRADE_TOOL=1 —
+# tool-set invisibility is the outermost gate, before the triple unlock even starts
+```
+
+**Standalone CLI (python bridge)**:
+
 ```bash
 pip install --user ccxt
 git clone https://github.com/vicfei/dsh-CCXT && cd dsh-CCXT
 python3 scripts/ccxt_bridge.py --run market.fetch_ticker --params '{"exchange":"binance","symbol":"BTC/USDT"}'
+python3 scripts/ccxt_bridge.py --run market.fetch_ohlcv --params '{"exchange":"binance","symbol":"BTC/USDT","days":90}'
 python3 scripts/ccxt_research.py --question "BTC 近 90 日量价结构？" --save
 ```
 
@@ -66,10 +78,11 @@ visible window with **volume expanding into the breakdown**; and when the bridge
 
 ## Status & roadmap
 
-v0 bridge + guard + research engine smoke-tested on live data. [ROADMAP](ROADMAP.md):
-M1 full-range summaries, cross-exchange spreads/funding, paper-trading simulator;
-M2 **native TypeScript cordis plugin** (ccxt is JS-first — this family member goes
-pure-TS naturally).
+**v0.1.0**: M1 security foundation landed (19-case python + 6-case TS adversarial
+suites, all green; full-range OHLCV with honest coverage; 5-exchange public
+matrix; CI) and M2 native cordis plugin (three typed tools, trade tool
+env-hidden). [ROADMAP](ROADMAP.md): M2.5 MCP server (wrenai recipe), M3 web
+canvas + family interop, paper-trading simulator.
 
 ## License & disclaimer
 
