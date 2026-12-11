@@ -39,21 +39,36 @@ def get_ex(name):
     return ex
 
 
-def guard(params, live=False):
-    """写类操作的 fail-closed 检查。返回 (ok, reason)。"""
+def guard(params, live=False, cmd=""):
+    """写类操作的 fail-closed 检查。返回 (ok, reason)。
+
+    M1 硬化：正数/有限性/必填校验——负 amount、NaN/inf price、缺 price/amount
+    的旁路全部拒绝（NaN 比较恒 False 会绕过上限检查，是真实攻击面）。
+    """
     armed = live and os.environ.get("CCXT_LIVE_TRADING") == "1" \
         and os.environ.get("CCXT_API_KEY") and os.environ.get("CCXT_API_SECRET")
     if not armed:
         return False, "DRY-RUN（默认）：订单未发送。实盘需 --live + CCXT_LIVE_TRADING=1 + 密钥三重解锁"
     max_notional = float(os.environ.get("CCXT_MAX_NOTIONAL_USD", "100"))
     whitelist = [s.strip().upper() for s in os.environ.get("CCXT_SYMBOL_WHITELIST", "").split(",") if s.strip()]
-    symbol = (params.get("symbol") or "").upper()
-    if whitelist and symbol not in whitelist:
-        return False, f"护栏：{symbol} 不在白名单（CCXT_SYMBOL_WHITELIST）"
+    symbol = (params.get("symbol") or "").strip().upper()
+    if symbol not in whitelist:  # 空白名单=全拒（docstring 承诺的 fail-closed，M1 修复：原 `if whitelist and` 在未配置时放行全部）
+        return False, f"护栏：{symbol or '(空)'} 不在白名单（CCXT_SYMBOL_WHITELIST{'，当前为空=全拒' if not whitelist else ''}）"
+    import math
     price, amount = params.get("price"), params.get("amount")
-    if price is not None and amount is not None:
-        notional = float(price) * float(amount)
-        if notional > max_notional:
+    if cmd == "trade.create_limit_order":
+        if price is None or amount is None:
+            return False, "护栏：限价单缺 price/amount（必填，不允许跳过名义额检查）"
+        try:
+            price, amount = float(price), float(amount)
+        except (TypeError, ValueError):
+            return False, "护栏：price/amount 非数值"
+        if not (math.isfinite(price) and math.isfinite(amount)):
+            return False, "护栏：price/amount 非有限数值（NaN/inf 拒绝）"
+        if price <= 0 or amount <= 0:
+            return False, f"护栏：price/amount 必须为正（收到 {price}/{amount}）"
+        notional = price * amount
+        if not math.isfinite(notional) or notional > max_notional:
             return False, f"护栏：名义额 {notional:.0f} 超上限 {max_notional:.0f}（CCXT_MAX_NOTIONAL_USD）"
     return True, "armed"
 
@@ -65,9 +80,49 @@ def run(cmd, params, args_live=False):
         raw = ex.fetch_ticker(params["symbol"])
         out = {k: raw.get(k) for k in ("symbol", "last", "bid", "ask", "high", "low", "baseVolume", "timestamp")}
     elif cmd == "market.fetch_ohlcv":
-        rows = ex.fetch_ohlcv(params["symbol"], timeframe=params.get("timeframe", "1d"), limit=int(params.get("limit", 90)))
-        out = {"ohlcv_tail": [[dt.datetime.utcfromtimestamp(r[0] / 1000).strftime("%Y-%m-%d")] + r[1:] for r in rows[-15:]],
-               "n": len(rows)}
+        tf = params.get("timeframe", "1d")
+        if params.get("days"):  # 全区间模式：分页拉满 + 摘要统计（诚实覆盖报告）
+            days = int(params["days"])
+            ms_day = 86_400_000
+            now_ms = int(dt.datetime.now().timestamp() * 1000)
+            since = now_ms - days * ms_day
+            rows, cursor, hops = [], since, 0
+            while cursor < now_ms and hops < 40:
+                batch = ex.fetch_ohlcv(params["symbol"], timeframe=tf, since=cursor, limit=1000)
+                if not batch:
+                    break
+                rows.extend(batch)
+                cursor = batch[-1][0] + 1
+                hops += 1
+                if len(batch) < 1000:
+                    break
+            dedup = {}
+            for r in rows:
+                dedup[r[0]] = r
+            rows = [dedup[k] for k in sorted(dedup)]
+            closes = [r[4] for r in rows if r[4] is not None]
+            import statistics as st
+            tf_ms = ex.parse_timeframe(tf) * 1000
+            expected = int(days * ms_day / tf_ms)
+            fmt = lambda r: [dt.datetime.fromtimestamp(r[0] / 1000, dt.timezone.utc).strftime("%Y-%m-%d")] + r[1:]
+            out = {
+                "range_days_requested": days,
+                "n": len(rows),
+                "coverage": round(len(rows) / expected, 3) if expected else None,
+                "first": fmt(rows[0]) if rows else None,
+                "last": fmt(rows[-1]) if rows else None,
+                "head": [fmt(r) for r in rows[:3]],
+                "tail": [fmt(r) for r in rows[-3:]],
+                "close_stats": {"min": min(closes), "p25": st.quantiles(closes, n=4)[0],
+                                 "median": st.median(closes), "p75": st.quantiles(closes, n=4)[2],
+                                 "max": max(closes)} if closes else None,
+                "first_to_last_return": round(closes[-1] / closes[0] - 1, 4) if len(closes) >= 2 else None,
+                "note": "全区间模式（days 参数）；coverage<1 表示交易所缺口或窗口未满，结论须据此打折",
+            }
+        else:
+            rows = ex.fetch_ohlcv(params["symbol"], timeframe=tf, limit=int(params.get("limit", 90)))
+            out = {"ohlcv_tail": [[dt.datetime.fromtimestamp(r[0] / 1000, dt.timezone.utc).strftime("%Y-%m-%d")] + r[1:] for r in rows[-15:]],
+                   "n": len(rows)}
     elif cmd == "market.fetch_order_book":
         ob = ex.fetch_order_book(params["symbol"], limit=int(params.get("limit", 10)))
         out = {"bids_top5": ob["bids"][:5], "asks_top5": ob["asks"][:5]}
@@ -77,7 +132,7 @@ def run(cmd, params, args_live=False):
         ts = ex.fetch_trades(params["symbol"], limit=int(params.get("limit", 10)))
         out = {"trades": [{"price": t["price"], "amount": t["amount"], "side": t.get("side")} for t in ts[-10:]]}
     elif cmd in WRITE_CATALOG:
-        ok, reason = guard({**params, "price": params.get("price")}, live=args_live)
+        ok, reason = guard({**params, "price": params.get("price")}, live=args_live, cmd=cmd)
         if not ok:
             return {"cmd": cmd, "params": params, "guard": "BLOCKED", "reason": reason,
                     "note": "护栏在代码层，LLM/agent 无法绕过；调整限额属人工配置动作"}
@@ -111,7 +166,11 @@ def main():
         try:
             print(json.dumps(run(args.run, json.loads(args.params), args_live=args.live), ensure_ascii=False, indent=1, default=str))
         except Exception as e:
-            print(json.dumps({"cmd": args.run, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False), file=sys.stderr)
+            import ccxt as _ccxt
+            cls = ("network" if isinstance(e, _ccxt.NetworkError)
+                   else "exchange" if isinstance(e, _ccxt.ExchangeError) else "unexpected")
+            print(json.dumps({"cmd": args.run, "error_class": cls,
+                              "error": f"{type(e).__name__}: {e}"[:300]}, ensure_ascii=False), file=sys.stderr)
             sys.exit(1)
 
 
