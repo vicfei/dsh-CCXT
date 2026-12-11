@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 trails/
+node_modules/
+__pycache__/
+*.pyc

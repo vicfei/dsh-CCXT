@@ -1,0 +1,8 @@
+# dsh-ccxt bundle layer: inserts the plugin into the profile's layer stack.
+# Read tools (ccxt_market / ccxt_research) are always registered; the guarded
+# trade tool additionally hides itself unless a human exports
+# CCXT_ENABLE_TRADE_TOOL=1 (tool-set invisibility is the outermost gate).
+# The skill (skills/dsh-ccxt/SKILL.md) is discovered by dsh-skill-filesystem.
+- insert:
+    - id: dsh-ccxt
+      name: 'dsh-ccxt'

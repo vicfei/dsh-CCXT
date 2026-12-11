@@ -1,0 +1,41 @@
+{
+  "name": "dsh-ccxt",
+  "version": "0.1.0",
+  "description": "100+ crypto exchanges as DeepSeek Harness tools, fail-closed by design — curated read catalog with exchange+timestamp provenance, deterministic cross-exchange research digest, and a guarded limit-order tool behind a triple unlock (config flag + env + keys), notional cap, and empty-whitelist-blocks-all. Native ccxt in-process; the standalone Python bridge ships alongside for CLI use. Not investment advice.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.0",
+    "@deepseek-ai/dsh-tools": ">=0.0.1-rc.1"
+  },
+  "dependencies": {
+    "ccxt": "^4.5.92"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "manifestVersion": 1
+  },
+  "files": [
+    "lib",
+    "skills",
+    "scripts/*.py",
+    "cordis.patch.yml",
+    "SKILL.md",
+    "README.md",
+    "ROADMAP.md",
+    "LICENSE",
+    "requirements.txt"
+  ],
+  "scripts": {
+    "test": "node --test tests/test_guard.mjs"
+  },
+  "engines": { "node": ">=18" },
+  "keywords": [
+    "deepseek-harness", "dsh", "dsh-plugin", "ccxt", "crypto",
+    "cryptocurrency-exchanges", "market-data", "fail-closed", "trading-guards", "quant"
+  ],
+  "repository": { "type": "git", "url": "git+https://github.com/vicfei/dsh-CCXT.git" },
+  "homepage": "https://github.com/vicfei/dsh-CCXT#readme",
+  "license": "MIT",
+  "author": "vicfei"
+}
