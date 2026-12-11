@@ -35,11 +35,28 @@ python3 scripts/ccxt_bridge.py --run market.fetch_ticker --params '{"exchange":"
 python3 scripts/ccxt_research.py --question "BTC 近 90 日量价结构？" --save
 ```
 
-The guard, demonstrated:
+The guard, demonstrated — a real four-stage gauntlet (live capture, 2026-12-11,
+each stage one step closer to a live order; every one of them blocked):
 
+```jsonc
+// ① default — no flags, no env:
+{ "guard": "BLOCKED", "reason": "DRY-RUN（默认）：订单未发送。实盘需 --live + CCXT_LIVE_TRADING=1 + 密钥三重解锁" }
+// ② with --live — the CLI flag alone unlocks nothing:
+{ "guard": "BLOCKED", "reason": "DRY-RUN（默认）…" }          // same block
+// ③ --live + CCXT_LIVE_TRADING=1 + keys — now the hard caps bite:
+{ "guard": "BLOCKED", "reason": "护栏：名义额 4850 超上限 100（CCXT_MAX_NOTIONAL_USD）" }
+// ④ same, but a non-whitelisted symbol:
+{ "guard": "BLOCKED", "reason": "护栏：DOGE/USDT 不在白名单（CCXT_SYMBOL_WHITELIST）" }
 ```
-trade.create_limit_order … → {"guard":"BLOCKED","reason":"DRY-RUN（默认）：订单未发送。
-实盘需 --live + CCXT_LIVE_TRADING=1 + 密钥三重解锁"}
+
+And read-side data flowing freely through the same bridge (live capture,
+binance via relay, exchange + timestamp on the payload — the provenance discipline):
+
+```json
+{ "cmd": "market.fetch_ticker", "exchange": "binance", "symbol": "BTC/USDT",
+  "last": 46583.69, "bid": 46583.69, "ask": 46583.70,
+  "high": 48823.55, "low": 46211.53, "baseVolume": 28567.22,
+  "timestamp": 1796981503001, "fetched_at": "2026-12-11T…" }
 ```
 
 Real smoke (2026-11-17, binance via relay, 8s, temperature=0): BTC −16.2% over the

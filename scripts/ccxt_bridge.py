@@ -39,9 +39,9 @@ def get_ex(name):
     return ex
 
 
-def guard(params):
+def guard(params, live=False):
     """写类操作的 fail-closed 检查。返回 (ok, reason)。"""
-    armed = "--live" in sys.argv and os.environ.get("CCXT_LIVE_TRADING") == "1" \
+    armed = live and os.environ.get("CCXT_LIVE_TRADING") == "1" \
         and os.environ.get("CCXT_API_KEY") and os.environ.get("CCXT_API_SECRET")
     if not armed:
         return False, "DRY-RUN（默认）：订单未发送。实盘需 --live + CCXT_LIVE_TRADING=1 + 密钥三重解锁"
@@ -58,7 +58,7 @@ def guard(params):
     return True, "armed"
 
 
-def run(cmd, params):
+def run(cmd, params, args_live=False):
     exchange = params.pop("exchange")
     ex = get_ex(exchange)
     if cmd == "market.fetch_ticker":
@@ -77,7 +77,7 @@ def run(cmd, params):
         ts = ex.fetch_trades(params["symbol"], limit=int(params.get("limit", 10)))
         out = {"trades": [{"price": t["price"], "amount": t["amount"], "side": t.get("side")} for t in ts[-10:]]}
     elif cmd in WRITE_CATALOG:
-        ok, reason = guard({**params, "price": params.get("price")})
+        ok, reason = guard({**params, "price": params.get("price")}, live=args_live)
         if not ok:
             return {"cmd": cmd, "params": params, "guard": "BLOCKED", "reason": reason,
                     "note": "护栏在代码层，LLM/agent 无法绕过；调整限额属人工配置动作"}
@@ -96,6 +96,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--run")
+    ap.add_argument("--live", action="store_true", help="三重解锁之一：还需 CCXT_LIVE_TRADING=1 与密钥")
     ap.add_argument("--params", default="{}")
     args = ap.parse_args()
     if args.list:
@@ -108,7 +109,7 @@ def main():
         return
     if args.run:
         try:
-            print(json.dumps(run(args.run, json.loads(args.params)), ensure_ascii=False, indent=1, default=str))
+            print(json.dumps(run(args.run, json.loads(args.params), args_live=args.live), ensure_ascii=False, indent=1, default=str))
         except Exception as e:
             print(json.dumps({"cmd": args.run, "error": f"{type(e).__name__}: {e}"}, ensure_ascii=False), file=sys.stderr)
             sys.exit(1)

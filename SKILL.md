@@ -15,7 +15,7 @@ python3 $KIT/scripts/ccxt_research.py --save --question "<question>"
 ```
 
 Requires `pip install --user ccxt`. If exchange APIs are unreachable (CN networks),
-route via relay/proxy: set `CCXT_PROXY`.
+route via relay/proxy: set `CCXT_PROXY` (use `socks5h://…` so DNS resolves at the proxy — plain `socks5://` breaks on CN networks).
 
 ## Discipline
 
